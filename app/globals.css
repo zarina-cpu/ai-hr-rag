@@ -86,17 +86,10 @@ button,
 }
 
 .mark {
-  width: 0.85rem;
-  height: 1.7rem;
+  width: 0.7rem;
+  height: 2.1rem;
   background: var(--saffron);
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-  transform: rotate(180deg);
-  transition: transform 0.45s ease;
-}
-
-.brand:hover .mark,
-.brand:focus-visible .mark {
-  transform: rotate(360deg);
+  border-radius: 2px;
 }
 
 .brand-name,
@@ -205,7 +198,6 @@ button,
     linear-gradient(90deg, var(--line) 1px, transparent 1px);
   background-size: 42px 42px;
   mask-image: radial-gradient(ellipse at 20% 10%, #000 12%, transparent 70%);
-  transform: rotate(180deg);
   pointer-events: none;
 }
 
