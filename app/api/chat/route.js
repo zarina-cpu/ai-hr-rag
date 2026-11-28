@@ -32,7 +32,8 @@ export async function POST(request) {
               id: item.id,
               title: item.title,
               path: item.path,
-              quote: String(item.text || "").slice(0, 280),
+              quote: String(item.text || ""),
+              driveId: item.driveId || null,
             })),
             model: "gemini-3.5-flash-lite",
           });

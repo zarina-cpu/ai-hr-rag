@@ -43,6 +43,8 @@ export default function Consultant() {
   const [notice, setNotice] = useState("");
   const [uploadNotice, setUploadNotice] = useState("");
   const [copied, setCopied] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [openSource, setOpenSource] = useState(null);
   const listRef = useRef(null);
   const queueRef = useRef(Promise.resolve());
   const turnsRef = useRef([]);
@@ -276,6 +278,35 @@ export default function Consultant() {
     setMenuOpen(false);
   }
 
+  function driveHref(source) {
+    const driveId = source?.driveId;
+    if (driveId) return `https://drive.google.com/file/d/${driveId}/view`;
+    const path = String(source?.path || "");
+    if (path.startsWith("http")) return path;
+    return "";
+  }
+
+  async function openDocumentPreview(doc) {
+    if (!doc) return;
+    if (String(doc.body || "").trim()) {
+      setPreview({ title: doc.title, body: doc.body, driveId: doc.driveId, path: doc.path });
+      return;
+    }
+    setPreview({ title: doc.title, body: text.sending, driveId: doc.driveId, path: doc.path });
+    try {
+      const res = await fetch(`/api/documents?id=${encodeURIComponent(doc.driveId || doc.id)}`);
+      const data = await res.json().catch(() => ({}));
+      setPreview({
+        title: data.title || doc.title,
+        body: String(data.body || "").trim() || text.previewEmpty,
+        driveId: data.driveId || doc.driveId,
+        path: data.path || doc.path,
+      });
+    } catch {
+      setPreview({ title: doc.title, body: text.previewEmpty, driveId: doc.driveId, path: doc.path });
+    }
+  }
+
   const cardAnchor = {
     reglament: "reglament",
     leave: "leave",
@@ -429,8 +460,10 @@ export default function Consultant() {
                 </article>
               ) : (
                 <article key={tile.key} className="tile">
-                  <h3>{tile.doc.title}</h3>
-                  <p>{tile.card?.title || text.uploadedDocLead}</p>
+                  <button type="button" className="tile-open" onClick={() => openDocumentPreview(tile.doc)}>
+                    <h3>{tile.doc.title}</h3>
+                    <p>{tile.card?.title || text.uploadedDocLead}</p>
+                  </button>
                   <button type="button" className="text-btn" onClick={() => ask(askAboutUpload(tile.doc.title))}>
                     {text.askTopic}
                   </button>
@@ -506,12 +539,21 @@ export default function Consultant() {
                   {turn.sources?.length ? (
                     <aside className="margin">
                       <p className="margin-label">{text.sources}</p>
-                      {turn.sources.map((source) => (
-                        <blockquote key={source.id}>
-                          <strong>{source.title}</strong>
-                          <span>{source.quote}</span>
-                        </blockquote>
-                      ))}
+                      {turn.sources.map((source) => {
+                        const href = driveHref(source);
+                        return (
+                          <p key={source.id} className="source-line">
+                            <button type="button" className="source-link" onClick={() => setOpenSource(source)}>
+                              {source.title}
+                            </button>
+                            {href ? (
+                              <a href={href} target="_blank" rel="noreferrer">
+                                {text.openDrive}
+                              </a>
+                            ) : null}
+                          </p>
+                        );
+                      })}
                     </aside>
                   ) : null}
                 </article>
@@ -625,6 +667,44 @@ export default function Consultant() {
               </div>
             ) : null}
           </form>
+        </div>
+      ) : null}
+
+      {preview ? (
+        <div className="sheet preview-sheet" role="dialog" aria-modal="true">
+          <div className="sheet-card preview-card">
+            <div className="sheet-head">
+              <p>{preview.title}</p>
+              <button type="button" className="copy" onClick={() => setPreview(null)}>
+                {text.close}
+              </button>
+            </div>
+            {driveHref(preview) ? (
+              <a className="text-btn" href={driveHref(preview)} target="_blank" rel="noreferrer">
+                {text.openDrive}
+              </a>
+            ) : null}
+            <pre className="preview-body">{preview.body}</pre>
+          </div>
+        </div>
+      ) : null}
+
+      {openSource ? (
+        <div className="sheet preview-sheet" role="dialog" aria-modal="true">
+          <div className="sheet-card preview-card">
+            <div className="sheet-head">
+              <p>{openSource.title}</p>
+              <button type="button" className="copy" onClick={() => setOpenSource(null)}>
+                {text.close}
+              </button>
+            </div>
+            {driveHref(openSource) ? (
+              <a className="text-btn" href={driveHref(openSource)} target="_blank" rel="noreferrer">
+                {text.openDrive}
+              </a>
+            ) : null}
+            <pre className="preview-body">{openSource.quote || text.previewEmpty}</pre>
+          </div>
         </div>
       ) : null}
 

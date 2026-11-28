@@ -8,7 +8,7 @@ import { getDriveWriteClient, isDriveConfigured } from "@/lib/google-auth.js";
 import { loadMeta, syncDriveIfNeeded } from "@/lib/sync-drive.js";
 import { isDriveWriteDenied, trashDriveFile, uploadDriveBuffer } from "@/lib/google-drive.js";
 import { docxToText, OFFICE_MIME, xlsxToDocuments } from "@/lib/parse-office.js";
-import { findDocumentStorage, isNeonConfigured, setDocumentStorage } from "@/lib/neon-db.js";
+import { findDocumentStorage, isNeonConfigured, loadDocumentText, setDocumentStorage } from "@/lib/neon-db.js";
 import { neonListDocuments } from "@/lib/persist.js";
 import {
   deleteObject,
@@ -33,16 +33,22 @@ function uniqueFiles(chunks) {
   const seen = new Map();
   for (const chunk of chunks || []) {
     const id = chunk.driveId || chunk.docId;
-    if (!id || seen.has(id)) continue;
-    seen.set(id, {
-      id,
-      title: chunk.title,
-      category: chunk.category,
-      locale: chunk.locale,
-      path: chunk.path,
-      source: chunk.source || "drive",
-      driveId: chunk.driveId || null,
-    });
+    if (!id) continue;
+    if (!seen.has(id)) {
+      seen.set(id, {
+        id,
+        title: chunk.title,
+        category: chunk.category,
+        locale: chunk.locale,
+        path: chunk.path,
+        source: chunk.source || "drive",
+        driveId: chunk.driveId || null,
+        body: chunk.text || "",
+      });
+      continue;
+    }
+    const current = seen.get(id);
+    if (chunk.text) current.body = `${current.body}\n\n${chunk.text}`.trim();
   }
   return [...seen.values()];
 }
@@ -59,7 +65,34 @@ function driveFileName(title, locale, originalName) {
   return `${base}${suffix}${ext}`;
 }
 
-export async function GET() {
+export async function GET(request) {
+  const id = String(new URL(request.url).searchParams.get("id") || "").trim();
+  if (id) {
+    const found = isNeonConfigured() ? await loadDocumentText(id) : null;
+    if (found?.body) return NextResponse.json(found);
+    const docs = await listDocuments();
+    const local = docs.find((item) => item.id === id || item.path === id);
+    if (local) {
+      return NextResponse.json({
+        id: local.id,
+        title: local.title,
+        path: local.path,
+        body: local.body || "",
+      });
+    }
+    const index = (await loadIndex()) || { chunks: [] };
+    const chunks = index.chunks.filter(
+      (chunk) => chunk.docId === id || chunk.driveId === id || chunk.path === id
+    );
+    if (!chunks.length) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    return NextResponse.json({
+      id,
+      title: chunks[0].title,
+      driveId: chunks[0].driveId || null,
+      path: chunks[0].path,
+      body: chunks.map((chunk) => chunk.text).filter(Boolean).join("\n\n"),
+    });
+  }
   const driveConfigured = isDriveConfigured();
   const indexed = await indexExists();
   let documents = (await neonListDocuments()) || [];
@@ -68,7 +101,7 @@ export async function GET() {
     documents = uniqueFiles(index?.chunks);
   }
   if (!documents.length) {
-    documents = (await listDocuments()).map(({ body, ...rest }) => rest);
+    documents = await listDocuments();
   }
   const meta = driveConfigured ? await loadMeta() : {};
   return NextResponse.json({
