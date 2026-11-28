@@ -113,14 +113,15 @@ async function extractText(file) {
   return { buffer, text: body || raw, ext };
 }
 
-async function saveLocalAndIndex({ locale, title, category, filename, text, storageKey, mimeType }) {
+async function saveLocalAndIndex({ locale, title, category, filename, text, storageKey, mimeType, driveId }) {
   const saved = await saveUploadedText({ locale, title, category, filename, text });
   saved.storageKey = storageKey || null;
+  saved.driveId = driveId || null;
   const index = await appendDocumentsToIndex([saved]);
   if (storageKey && saved.id) {
     await setDocumentStorage(saved.id, storageKey, mimeType);
   }
-  return { path: saved.path, id: saved.id, index, storageKey };
+  return { path: saved.path, id: saved.id, index, storageKey, driveId: driveId || null };
 }
 
 async function storeOriginal(file, extracted) {
@@ -149,57 +150,55 @@ export async function POST(request) {
   try {
     const extracted = await extractText(file);
     const text = String(extracted.text || "").trim();
-    const stored = await storeOriginal(file, extracted);
+    let stored = { storageKey: null, mimeType: null };
+    try {
+      stored = await storeOriginal(file, extracted);
+    } catch (storageError) {
+      console.error("storage failed", storageError);
+    }
+
+    let driveFile = null;
     if (isDriveConfigured()) {
       try {
         const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
         const ext = extracted.ext;
         const mimeType =
           file.type && file.type !== "application/octet-stream" ? file.type : MIME_BY_EXT[ext];
-        const uploaded = await uploadDriveBuffer({
+        driveFile = await uploadDriveBuffer({
           name: driveFileName(title, locale, file.name),
           mimeType: mimeType || "application/octet-stream",
           buffer: extracted.buffer,
           folderId,
-        });
-        const index = await syncDriveIfNeeded({ force: true });
-        return NextResponse.json({
-          path: `drive:${uploaded.id}`,
-          driveId: uploaded.id,
-          stored: "drive",
-          index,
         });
       } catch (driveError) {
         console.error("upload failed", driveError);
         if (!isDriveWriteDenied(driveError) && !isDriveQuotaError(driveError)) {
           throw driveError;
         }
-        if (!text) {
-          return NextResponse.json({ error: "drive_write" }, { status: 403 });
-        }
-        const saved = await saveLocalAndIndex({
-          locale,
-          title,
-          category,
-          filename: file.name,
-          text,
-          ...stored,
-        });
-        return NextResponse.json({ ...saved, stored: stored.storageKey ? "neon" : "local", warning: "drive_write" });
       }
     }
+
     if (!text) {
+      if (driveFile?.id) {
+        return NextResponse.json({ path: `drive:${driveFile.id}`, driveId: driveFile.id, stored: "drive" });
+      }
       return NextResponse.json({ error: "empty" }, { status: 400 });
     }
+
     const saved = await saveLocalAndIndex({
       locale,
       title,
       category,
       filename: file.name,
       text,
+      driveId: driveFile?.id || null,
       ...stored,
     });
-    return NextResponse.json({ ...saved, stored: stored.storageKey ? "neon" : "local" });
+    return NextResponse.json({
+      ...saved,
+      stored: driveFile?.id ? "drive" : stored.storageKey ? "neon" : "local",
+      warning: driveFile?.id ? undefined : isDriveConfigured() ? "drive_write" : undefined,
+    });
   } catch (error) {
     console.error("upload failed", error);
     if (String(error.message) === "TOO_LARGE") {

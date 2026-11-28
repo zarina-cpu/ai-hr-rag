@@ -33,7 +33,7 @@ export default function Consultant() {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState([]);
   const [busy, setBusy] = useState(false);
-  const [indexed, setIndexed] = useState(true);
+  const [indexed, setIndexed] = useState(false);
   const [driveConfigured, setDriveConfigured] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -98,20 +98,22 @@ export default function Consultant() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: q, locale, history }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      const answer = data.answer || text.errorGeneric;
       setTurns((prev) => {
         const next = [...prev];
         const index = next.findLastIndex((turn) => turn.pending && turn.question === q);
         const at = index === -1 ? next.length - 1 : index;
         next[at] = {
           question: q,
-          answer: data.answer,
+          answer,
           sources: data.sources || [],
           pending: false,
-          failed: data.status === "error",
+          failed: data.status === "error" || !data.answer,
         };
         return next;
       });
+      if (data.status === "ok") setIndexed(true);
       if (data.status === "no_index") setIndexed(false);
     } catch {
       setTurns((prev) => {
@@ -185,7 +187,9 @@ export default function Consultant() {
         return;
       }
       await refreshDocuments();
-      setNotice(payload.stored === "local" ? text.uploadedLocal : text.uploadedOk);
+      setNotice(
+        payload.stored === "drive" ? text.uploadedOk : payload.stored === "neon" ? text.uploadedNeon : text.uploadedLocal
+      );
       setUpload({ title: "", category: "upload", locale: upload.locale });
       event.target.reset();
     } catch {
