@@ -2,8 +2,6 @@
 const nextConfig = {
   serverExternalPackages: [
     "pdf2json",
-    "pdf-parse",
-    "pdfjs-dist",
     "@google/genai",
     "pg",
     "files-sdk",
