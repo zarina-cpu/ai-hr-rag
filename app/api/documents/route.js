@@ -15,7 +15,13 @@ import {
 import { docxToText, OFFICE_MIME, xlsxToDocuments } from "@/lib/parse-office.js";
 import { findDocumentStorage, isNeonConfigured, setDocumentStorage } from "@/lib/neon-db.js";
 import { neonListDocuments } from "@/lib/persist.js";
-import { deleteObject, isStorageConfigured, objectKey, putObject } from "@/lib/neon-storage.js";
+import {
+  deleteObject,
+  getObjectBuffer,
+  isStorageConfigured,
+  objectKey,
+  putObject,
+} from "@/lib/neon-storage.js";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -79,13 +85,11 @@ export async function GET() {
   });
 }
 
-async function extractText(file) {
-  const name = file.name || "document";
-  const buffer = Buffer.from(await file.arrayBuffer());
+async function extractFromBuffer(name, buffer) {
   if (buffer.length > MAX_UPLOAD_BYTES) {
     throw new Error("TOO_LARGE");
   }
-  const lower = name.toLowerCase();
+  const lower = String(name || "document").toLowerCase();
   if (lower.endsWith(".pdf")) {
     const { PDFParse } = await import("pdf-parse");
     const parser = new PDFParse({ data: buffer });
@@ -113,6 +117,12 @@ async function extractText(file) {
   return { buffer, text: body || raw, ext };
 }
 
+async function extractText(file) {
+  const name = file.name || "document";
+  const buffer = Buffer.from(await file.arrayBuffer());
+  return extractFromBuffer(name, buffer);
+}
+
 async function saveLocalAndIndex({ locale, title, category, filename, text, storageKey, mimeType, driveId }) {
   const saved = await saveUploadedText({ locale, title, category, filename, text });
   saved.storageKey = storageKey || null;
@@ -135,74 +145,121 @@ async function storeOriginal(file, extracted) {
   return { storageKey, mimeType };
 }
 
+async function ingest({ extracted, locale, title, category, filename, stored, mimeType }) {
+  const text = String(extracted.text || "").trim();
+  let driveFile = null;
+  if (isDriveConfigured()) {
+    try {
+      driveFile = await uploadDriveBuffer({
+        name: driveFileName(title, locale, filename),
+        mimeType: mimeType || "application/octet-stream",
+        buffer: extracted.buffer,
+        folderId: process.env.GOOGLE_DRIVE_FOLDER_ID,
+      });
+    } catch (driveError) {
+      console.error("upload failed", driveError);
+      if (!isDriveWriteDenied(driveError) && !isDriveQuotaError(driveError)) {
+        throw driveError;
+      }
+    }
+  }
+  if (!text) {
+    if (driveFile?.id) {
+      return { path: `drive:${driveFile.id}`, driveId: driveFile.id, stored: "drive" };
+    }
+    const error = new Error("EMPTY");
+    error.code = "empty";
+    throw error;
+  }
+  const saved = await saveLocalAndIndex({
+    locale,
+    title,
+    category,
+    filename,
+    text,
+    driveId: driveFile?.id || null,
+    ...stored,
+  });
+  return {
+    ...saved,
+    stored: driveFile?.id ? "drive" : stored.storageKey ? "neon" : "local",
+    warning: driveFile?.id ? undefined : isDriveConfigured() ? "drive_write" : undefined,
+  };
+}
+
 export async function POST(request) {
-  const form = await request.formData();
-  const file = form.get("file");
-  if (!file || typeof file === "string") {
-    return NextResponse.json({ error: "file required" }, { status: 400 });
-  }
-  const locale = String(form.get("locale") || "ru");
-  const title = String(form.get("title") || file.name || "Uploaded document");
-  const category = String(form.get("category") || "upload");
-  if (!LOCALES.includes(locale)) {
-    return NextResponse.json({ error: "locale" }, { status: 400 });
-  }
+  const contentType = request.headers.get("content-type") || "";
   try {
+    if (contentType.includes("application/json")) {
+      const body = await request.json();
+      const locale = String(body.locale || "ru");
+      const filename = String(body.filename || "document");
+      const title = String(body.title || filename);
+      const category = String(body.category || "upload");
+      const storageKey = String(body.storageKey || "");
+      if (!LOCALES.includes(locale)) {
+        return NextResponse.json({ error: "locale" }, { status: 400 });
+      }
+      if (!storageKey || !isStorageConfigured()) {
+        return NextResponse.json({ error: "file required" }, { status: 400 });
+      }
+      const buffer = await getObjectBuffer(storageKey);
+      const extracted = await extractFromBuffer(filename, buffer);
+      const mimeType =
+        body.mimeType && body.mimeType !== "application/octet-stream"
+          ? body.mimeType
+          : MIME_BY_EXT[extracted.ext] || "application/octet-stream";
+      const result = await ingest({
+        extracted,
+        locale,
+        title,
+        category,
+        filename,
+        mimeType,
+        stored: { storageKey, mimeType },
+      });
+      return NextResponse.json(result);
+    }
+
+    const form = await request.formData();
+    const file = form.get("file");
+    if (!file || typeof file === "string") {
+      return NextResponse.json({ error: "file required" }, { status: 400 });
+    }
+    const locale = String(form.get("locale") || "ru");
+    const title = String(form.get("title") || file.name || "Uploaded document");
+    const category = String(form.get("category") || "upload");
+    if (!LOCALES.includes(locale)) {
+      return NextResponse.json({ error: "locale" }, { status: 400 });
+    }
     const extracted = await extractText(file);
-    const text = String(extracted.text || "").trim();
     let stored = { storageKey: null, mimeType: null };
     try {
       stored = await storeOriginal(file, extracted);
     } catch (storageError) {
       console.error("storage failed", storageError);
     }
-
-    let driveFile = null;
-    if (isDriveConfigured()) {
-      try {
-        const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
-        const ext = extracted.ext;
-        const mimeType =
-          file.type && file.type !== "application/octet-stream" ? file.type : MIME_BY_EXT[ext];
-        driveFile = await uploadDriveBuffer({
-          name: driveFileName(title, locale, file.name),
-          mimeType: mimeType || "application/octet-stream",
-          buffer: extracted.buffer,
-          folderId,
-        });
-      } catch (driveError) {
-        console.error("upload failed", driveError);
-        if (!isDriveWriteDenied(driveError) && !isDriveQuotaError(driveError)) {
-          throw driveError;
-        }
-      }
-    }
-
-    if (!text) {
-      if (driveFile?.id) {
-        return NextResponse.json({ path: `drive:${driveFile.id}`, driveId: driveFile.id, stored: "drive" });
-      }
-      return NextResponse.json({ error: "empty" }, { status: 400 });
-    }
-
-    const saved = await saveLocalAndIndex({
+    const mimeType =
+      file.type && file.type !== "application/octet-stream"
+        ? file.type
+        : MIME_BY_EXT[extracted.ext] || "application/octet-stream";
+    const result = await ingest({
+      extracted,
       locale,
       title,
       category,
       filename: file.name,
-      text,
-      driveId: driveFile?.id || null,
-      ...stored,
+      mimeType,
+      stored,
     });
-    return NextResponse.json({
-      ...saved,
-      stored: driveFile?.id ? "drive" : stored.storageKey ? "neon" : "local",
-      warning: driveFile?.id ? undefined : isDriveConfigured() ? "drive_write" : undefined,
-    });
+    return NextResponse.json(result);
   } catch (error) {
     console.error("upload failed", error);
     if (String(error.message) === "TOO_LARGE") {
       return NextResponse.json({ error: "too_large" }, { status: 413 });
+    }
+    if (error.code === "empty") {
+      return NextResponse.json({ error: "empty" }, { status: 400 });
     }
     if (isDriveWriteDenied(error)) {
       return NextResponse.json({ error: "drive_write" }, { status: 403 });

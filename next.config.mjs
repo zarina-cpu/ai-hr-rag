@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  serverExternalPackages: ["pdf-parse", "@google/genai", "pg", "files-sdk"],
+  serverExternalPackages: ["pdf-parse", "@google/genai", "pg", "files-sdk", "@aws-sdk/client-s3"],
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   experimental: {
     serverActions: {

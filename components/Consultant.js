@@ -173,18 +173,53 @@ export default function Consultant() {
       setUploadNotice(text.tooLarge);
       return;
     }
-    const form = new FormData();
-    form.set("file", file);
-    form.set("locale", upload.locale);
-    form.set("title", upload.title || file.name);
-    form.set("category", upload.category);
     setBusy(true);
     setUploadNotice(driveConfigured ? text.uploadSaving : text.buildingIndex);
     try {
-      const res = await fetch("/api/documents", { method: "POST", body: form });
+      let res;
+      const mimeType = file.type || "application/octet-stream";
+      const signed = await fetch("/api/documents/sign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, contentType: mimeType, size: file.size }),
+      });
+      const signPayload = await signed.json().catch(() => ({}));
+      if (signed.ok && signPayload.url && signPayload.key) {
+        const put = await fetch(signPayload.url, {
+          method: "PUT",
+          headers: { "Content-Type": signPayload.contentType || mimeType },
+          body: file,
+        });
+        if (!put.ok) {
+          setUploadNotice(text.errorGeneric);
+          return;
+        }
+        res = await fetch("/api/documents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            storageKey: signPayload.key,
+            filename: file.name,
+            title: upload.title || file.name,
+            category: upload.category,
+            locale: upload.locale,
+            mimeType,
+          }),
+        });
+      } else if (file.size > 4 * 1024 * 1024) {
+        setUploadNotice(signPayload.error === "too_large" ? text.tooLarge : text.errorGeneric);
+        return;
+      } else {
+        const form = new FormData();
+        form.set("file", file);
+        form.set("locale", upload.locale);
+        form.set("title", upload.title || file.name);
+        form.set("category", upload.category);
+        res = await fetch("/api/documents", { method: "POST", body: form });
+      }
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setUploadNotice(noticeFromError(payload));
+        setUploadNotice(res.status === 413 ? text.tooLarge : noticeFromError(payload));
         return;
       }
       await refreshDocuments();
