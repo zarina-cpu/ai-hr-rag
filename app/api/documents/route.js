@@ -1,3 +1,4 @@
+import "@/lib/pdf-dom-polyfill.js";
 import { NextResponse } from "next/server";
 import { indexExists, loadIndex } from "@/lib/retrieve.js";
 import { deleteLocalDocument, listDocuments, saveUploadedText } from "@/lib/kb.js";
@@ -91,14 +92,8 @@ async function extractFromBuffer(name, buffer) {
   }
   const lower = String(name || "document").toLowerCase();
   if (lower.endsWith(".pdf")) {
-    const { PDFParse } = await import("pdf-parse");
-    const parser = new PDFParse({ data: buffer });
-    try {
-      const result = await parser.getText();
-      return { buffer, text: result?.text || "", ext: ".pdf" };
-    } finally {
-      await parser.destroy();
-    }
+    const { pdfBufferToText } = await import("@/lib/parse-pdf.js");
+    return { buffer, text: await pdfBufferToText(buffer), ext: ".pdf" };
   }
   if (lower.endsWith(".docx")) {
     return { buffer, text: await docxToText(buffer), ext: ".docx" };
