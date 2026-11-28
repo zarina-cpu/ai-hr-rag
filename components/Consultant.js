@@ -276,12 +276,6 @@ export default function Consultant() {
     setMenuOpen(false);
   }
 
-  function storageLabel(doc) {
-    if (doc.driveId) return text.storedDrive;
-    if (doc.storageKey || doc.source === "upload") return text.storedNeon;
-    return doc.source || text.storedNeon;
-  }
-
   const cardAnchor = {
     reglament: "reglament",
     leave: "leave",
@@ -377,23 +371,6 @@ export default function Consultant() {
             </div>
           ) : null}
           {notice && indexed && notice !== text.errorGeneric ? <p className="notice-line">{notice}</p> : null}
-        </section>
-
-        <section className="band" id="library">
-          <h2>{text.libraryTitle}</h2>
-          <p className="library-lead">{text.libraryHint}</p>
-          {documents.length ? (
-            <ul className="home-docs">
-              {documents.map((doc) => (
-                <li key={doc.id || doc.path}>
-                  <span>{doc.title}</span>
-                  <small>{storageLabel(doc)}</small>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="library-lead">{text.libraryEmpty}</p>
-          )}
         </section>
 
         <section className="band" id="sections">
