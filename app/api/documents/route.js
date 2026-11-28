@@ -4,14 +4,9 @@ import { deleteLocalDocument, listDocuments, saveUploadedText } from "@/lib/kb.j
 import { LOCALES, MAX_UPLOAD_BYTES } from "@/lib/paths.js";
 import { parseFrontmatter } from "@/lib/chunk.js";
 import { appendDocumentsToIndex, buildIndex, removeDocumentsFromIndex } from "@/lib/index-kb.js";
-import { isDriveConfigured } from "@/lib/google-auth.js";
+import { getDriveWriteClient, isDriveConfigured } from "@/lib/google-auth.js";
 import { loadMeta, syncDriveIfNeeded } from "@/lib/sync-drive.js";
-import {
-  isDriveQuotaError,
-  isDriveWriteDenied,
-  trashDriveFile,
-  uploadDriveBuffer,
-} from "@/lib/google-drive.js";
+import { isDriveWriteDenied, trashDriveFile, uploadDriveBuffer } from "@/lib/google-drive.js";
 import { docxToText, OFFICE_MIME, xlsxToDocuments } from "@/lib/parse-office.js";
 import { findDocumentStorage, isNeonConfigured, setDocumentStorage } from "@/lib/neon-db.js";
 import { neonListDocuments } from "@/lib/persist.js";
@@ -139,28 +134,30 @@ async function storeOriginal(file, extracted) {
   return { storageKey, mimeType };
 }
 
+async function copyToDrive({ title, locale, filename, mimeType, buffer }) {
+  if (!isDriveConfigured()) return { driveFile: null, warning: undefined };
+  try {
+    const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
+    const { mode, driveId } = await getDriveWriteClient(folderId);
+    if (mode === "service" && !driveId) {
+      return { driveFile: null, warning: "drive_write" };
+    }
+    const driveFile = await uploadDriveBuffer({
+      name: driveFileName(title, locale, filename),
+      mimeType: mimeType || "application/octet-stream",
+      buffer,
+      folderId,
+    });
+    return { driveFile, warning: undefined };
+  } catch (driveError) {
+    console.error("drive copy skipped", driveError);
+    return { driveFile: null, warning: "drive_write" };
+  }
+}
+
 async function ingest({ extracted, locale, title, category, filename, stored, mimeType }) {
   const text = String(extracted.text || "").trim();
-  let driveFile = null;
-  if (isDriveConfigured()) {
-    try {
-      driveFile = await uploadDriveBuffer({
-        name: driveFileName(title, locale, filename),
-        mimeType: mimeType || "application/octet-stream",
-        buffer: extracted.buffer,
-        folderId: process.env.GOOGLE_DRIVE_FOLDER_ID,
-      });
-    } catch (driveError) {
-      console.error("upload failed", driveError);
-      if (!isDriveWriteDenied(driveError) && !isDriveQuotaError(driveError)) {
-        throw driveError;
-      }
-    }
-  }
   if (!text) {
-    if (driveFile?.id) {
-      return { path: `drive:${driveFile.id}`, driveId: driveFile.id, stored: "drive" };
-    }
     const error = new Error("EMPTY");
     error.code = "empty";
     throw error;
@@ -171,13 +168,20 @@ async function ingest({ extracted, locale, title, category, filename, stored, mi
     category,
     filename,
     text,
-    driveId: driveFile?.id || null,
     ...stored,
+  });
+  const { driveFile, warning } = await copyToDrive({
+    title,
+    locale,
+    filename,
+    mimeType,
+    buffer: extracted.buffer,
   });
   return {
     ...saved,
+    driveId: driveFile?.id || null,
     stored: driveFile?.id ? "drive" : stored.storageKey ? "neon" : "local",
-    warning: driveFile?.id ? undefined : isDriveConfigured() ? "drive_write" : undefined,
+    warning: driveFile?.id ? undefined : warning,
   };
 }
 

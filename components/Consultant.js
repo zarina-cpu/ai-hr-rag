@@ -175,7 +175,7 @@ export default function Consultant() {
       return;
     }
     setBusy(true);
-    setUploadNotice(driveConfigured ? text.uploadSaving : text.buildingIndex);
+    setUploadNotice(text.uploadSaving);
     try {
       let res;
       const mimeType = file.type || "application/octet-stream";
@@ -225,7 +225,11 @@ export default function Consultant() {
       }
       await refreshDocuments();
       setUploadNotice(
-        payload.stored === "drive" ? text.uploadedOk : payload.stored === "neon" ? text.uploadedNeon : text.uploadedLocal
+        payload.stored === "drive"
+          ? text.uploadedOk
+          : payload.stored === "neon" || payload.warning === "drive_write"
+            ? text.uploadedNeon
+            : text.uploadedLocal
       );
       setUpload({ title: "", category: "upload", locale: upload.locale });
       event.target.reset();
@@ -270,6 +274,12 @@ export default function Consultant() {
     setNotice("");
     setChatOpen(true);
     setMenuOpen(false);
+  }
+
+  function storageLabel(doc) {
+    if (doc.driveId) return text.storedDrive;
+    if (doc.storageKey || doc.source === "upload") return text.storedNeon;
+    return doc.source || text.storedNeon;
   }
 
   const cardAnchor = {
@@ -367,6 +377,23 @@ export default function Consultant() {
             </div>
           ) : null}
           {notice && indexed && notice !== text.errorGeneric ? <p className="notice-line">{notice}</p> : null}
+        </section>
+
+        <section className="band" id="library">
+          <h2>{text.libraryTitle}</h2>
+          <p className="library-lead">{text.libraryHint}</p>
+          {documents.length ? (
+            <ul className="home-docs">
+              {documents.map((doc) => (
+                <li key={doc.id || doc.path}>
+                  <span>{doc.title}</span>
+                  <small>{storageLabel(doc)}</small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="library-lead">{text.libraryEmpty}</p>
+          )}
         </section>
 
         <section className="band" id="sections">
