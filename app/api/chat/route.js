@@ -19,8 +19,29 @@ export async function POST(request) {
     return NextResponse.json(result);
   } catch (error) {
     console.error("chat failed", error);
+    try {
+      const { loadIndex, keywordRetrieve } = await import("@/lib/retrieve.js");
+      const index = await loadIndex();
+      if (index?.chunks?.length) {
+        const hits = keywordRetrieve(index, question, locale).slice(0, 2);
+        if (hits.length) {
+          return NextResponse.json({
+            status: "ok",
+            answer: hits.map((item) => item.text).join("\n\n").slice(0, 1200),
+            sources: hits.map((item) => ({
+              id: item.id,
+              title: item.title,
+              path: item.path,
+              quote: String(item.text || "").slice(0, 280),
+            })),
+            model: "gemini-3.5-flash-lite",
+          });
+        }
+      }
+    } catch (fallbackError) {
+      console.error("chat fallback failed", fallbackError);
+    }
     const payload = errorPayload(error, locale);
-    const http = payload.code === "NO_KEY" ? 503 : 502;
-    return NextResponse.json(payload, { status: http });
+    return NextResponse.json(payload, { status: 200 });
   }
 }

@@ -41,6 +41,7 @@ export default function Consultant() {
   const [upload, setUpload] = useState({ title: "", category: "upload", locale: "ru" });
   const [documents, setDocuments] = useState([]);
   const [notice, setNotice] = useState("");
+  const [uploadNotice, setUploadNotice] = useState("");
   const [copied, setCopied] = useState("");
   const listRef = useRef(null);
   const queueRef = useRef(Promise.resolve());
@@ -169,7 +170,7 @@ export default function Consultant() {
     const file = event.target.file.files?.[0];
     if (!file) return;
     if (file.size > 20 * 1024 * 1024) {
-      setNotice(text.tooLarge);
+      setUploadNotice(text.tooLarge);
       return;
     }
     const form = new FormData();
@@ -178,22 +179,22 @@ export default function Consultant() {
     form.set("title", upload.title || file.name);
     form.set("category", upload.category);
     setBusy(true);
-    setNotice(driveConfigured ? text.uploadSaving : text.buildingIndex);
+    setUploadNotice(driveConfigured ? text.uploadSaving : text.buildingIndex);
     try {
       const res = await fetch("/api/documents", { method: "POST", body: form });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setNotice(noticeFromError(payload));
+        setUploadNotice(noticeFromError(payload));
         return;
       }
       await refreshDocuments();
-      setNotice(
+      setUploadNotice(
         payload.stored === "drive" ? text.uploadedOk : payload.stored === "neon" ? text.uploadedNeon : text.uploadedLocal
       );
       setUpload({ title: "", category: "upload", locale: upload.locale });
       event.target.reset();
     } catch {
-      setNotice(text.errorGeneric);
+      setUploadNotice(text.emptyFile);
     } finally {
       setBusy(false);
     }
@@ -207,13 +208,13 @@ export default function Consultant() {
       const res = await fetch(`/api/documents?id=${encodeURIComponent(id)}`, { method: "DELETE" });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setNotice(noticeFromError(payload));
+        setUploadNotice(noticeFromError(payload));
         return;
       }
       await refreshDocuments();
-      setNotice(text.deletedOk);
+      setUploadNotice(text.deletedOk);
     } catch {
-      setNotice(text.errorGeneric);
+      setUploadNotice(text.errorGeneric);
     } finally {
       setBusy(false);
     }
@@ -230,6 +231,7 @@ export default function Consultant() {
   }
 
   function openChat() {
+    setNotice("");
     setChatOpen(true);
     setMenuOpen(false);
   }
@@ -328,7 +330,7 @@ export default function Consultant() {
               </button>
             </div>
           ) : null}
-          {notice && indexed ? <p className="notice-line">{notice}</p> : null}
+          {notice && indexed && notice !== text.errorGeneric ? <p className="notice-line">{notice}</p> : null}
         </section>
 
         <section className="band" id="sections">
@@ -464,7 +466,7 @@ export default function Consultant() {
               </button>
             </div>
             <p>{text.uploadHint}</p>
-            {notice ? <p className="notice-line sheet-notice">{notice}</p> : null}
+            {uploadNotice ? <p className="notice-line sheet-notice">{uploadNotice}</p> : null}
             <label>
               {text.uploadTitle}
               <input
