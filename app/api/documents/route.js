@@ -1,4 +1,3 @@
-import "@/lib/pdf-dom-polyfill.js";
 import { NextResponse } from "next/server";
 import { indexExists, loadIndex } from "@/lib/retrieve.js";
 import { deleteLocalDocument, listDocuments, saveUploadedText } from "@/lib/kb.js";
@@ -259,7 +258,10 @@ export async function POST(request) {
     if (isDriveWriteDenied(error)) {
       return NextResponse.json({ error: "drive_write" }, { status: 403 });
     }
-    return NextResponse.json({ error: "upload_failed" }, { status: 500 });
+    return NextResponse.json(
+      { error: "upload_failed", reason: String(error?.message || "upload_failed").slice(0, 180) },
+      { status: 500 }
+    );
   }
 }
 

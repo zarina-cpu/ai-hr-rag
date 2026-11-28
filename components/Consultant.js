@@ -162,7 +162,8 @@ export default function Consultant() {
     if (data?.error === "drive_write") return text.driveWriteDenied;
     if (data?.error === "too_large") return text.tooLarge;
     if (data?.error === "empty") return text.emptyFile;
-    return text.errorGeneric;
+    if (data?.error === "upload_failed") return text.uploadFailed;
+    return text.uploadFailed;
   }
 
   async function onUpload(event) {
@@ -191,7 +192,7 @@ export default function Consultant() {
           body: file,
         });
         if (!put.ok) {
-          setUploadNotice(text.errorGeneric);
+          setUploadNotice(text.uploadFailed);
           return;
         }
         res = await fetch("/api/documents", {
@@ -207,7 +208,7 @@ export default function Consultant() {
           }),
         });
       } else if (file.size > 4 * 1024 * 1024) {
-        setUploadNotice(signPayload.error === "too_large" ? text.tooLarge : text.errorGeneric);
+        setUploadNotice(signPayload.error === "too_large" ? text.tooLarge : text.uploadFailed);
         return;
       } else {
         const form = new FormData();
