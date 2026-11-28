@@ -38,7 +38,7 @@ export default function Consultant() {
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [upload, setUpload] = useState({ title: "", category: "upload", locale: "ru" });
+  const [upload, setUpload] = useState({ title: "", category: "reglament", locale: "ru" });
   const [documents, setDocuments] = useState([]);
   const [notice, setNotice] = useState("");
   const [uploadNotice, setUploadNotice] = useState("");
@@ -231,7 +231,7 @@ export default function Consultant() {
             ? text.uploadedNeon
             : text.uploadedLocal
       );
-      setUpload({ title: "", category: "upload", locale: upload.locale });
+      setUpload({ title: "", category: upload.category, locale: upload.locale });
       event.target.reset();
     } catch {
       setUploadNotice(text.emptyFile);
@@ -286,6 +286,44 @@ export default function Consultant() {
     price: "dress",
     onboard: "reglament",
   };
+
+  function isUploadedDoc(doc) {
+    return doc.source === "upload" || Boolean(doc.storageKey);
+  }
+
+  const uploadedDocs = documents.filter(
+    (doc) => isUploadedDoc(doc) && (!doc.locale || doc.locale === locale)
+  );
+
+  function askAboutUpload(title) {
+    return String(text.askUploaded || "").replace("{title}", title || "document");
+  }
+
+  function sectionTiles() {
+    const extrasByCategory = new Map();
+    const unmatched = [];
+    const cardIds = new Set(text.cards.map((card) => card.id));
+    for (const doc of uploadedDocs) {
+      if (cardIds.has(doc.category)) {
+        const list = extrasByCategory.get(doc.category) || [];
+        list.push(doc);
+        extrasByCategory.set(doc.category, list);
+      } else {
+        unmatched.push(doc);
+      }
+    }
+    const tiles = [];
+    for (const card of text.cards) {
+      tiles.push({ kind: "card", key: card.id, card });
+      for (const doc of extrasByCategory.get(card.id) || []) {
+        tiles.push({ kind: "upload", key: doc.id, card, doc });
+      }
+    }
+    for (const doc of unmatched) {
+      tiles.push({ kind: "upload", key: doc.id, doc });
+    }
+    return tiles;
+  }
 
   return (
     <div className="portal">
@@ -376,15 +414,29 @@ export default function Consultant() {
         <section className="band" id="sections">
           <h2>{text.sectionsTitle}</h2>
           <div className="card-grid">
-            {text.cards.map((card) => (
-              <article key={card.id} className="tile" id={cardAnchor[card.id] === card.id ? card.id : undefined}>
-                <h3>{card.title}</h3>
-                <p>{card.text}</p>
-                <button type="button" className="text-btn" onClick={() => ask(card.question)}>
-                  {text.askTopic}
-                </button>
-              </article>
-            ))}
+            {sectionTiles().map((tile) =>
+              tile.kind === "card" ? (
+                <article
+                  key={tile.key}
+                  className="tile"
+                  id={cardAnchor[tile.card.id] === tile.card.id ? tile.card.id : undefined}
+                >
+                  <h3>{tile.card.title}</h3>
+                  <p>{tile.card.text}</p>
+                  <button type="button" className="text-btn" onClick={() => ask(tile.card.question)}>
+                    {text.askTopic}
+                  </button>
+                </article>
+              ) : (
+                <article key={tile.key} className="tile">
+                  <h3>{tile.doc.title}</h3>
+                  <p>{tile.card?.title || text.uploadedDocLead}</p>
+                  <button type="button" className="text-btn" onClick={() => ask(askAboutUpload(tile.doc.title))}>
+                    {text.askTopic}
+                  </button>
+                </article>
+              )
+            )}
           </div>
         </section>
 
@@ -516,10 +568,16 @@ export default function Consultant() {
             </label>
             <label>
               {text.uploadCategory}
-              <input
+              <select
                 value={upload.category}
                 onChange={(event) => setUpload({ ...upload, category: event.target.value })}
-              />
+              >
+                {text.cards.map((card) => (
+                  <option key={card.id} value={card.id}>
+                    {card.title}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               {text.uploadLang}
@@ -546,11 +604,11 @@ export default function Consultant() {
             <button className="pill primary" type="submit" disabled={busy}>
               {text.uploadTitleLong}
             </button>
-            {documents.length ? (
+            {uploadedDocs.length ? (
               <div className="doc-library">
                 <p>{text.libraryTitle}</p>
                 <ul>
-                  {documents.map((doc) => (
+                  {uploadedDocs.map((doc) => (
                     <li key={doc.id}>
                       <span>{doc.title}</span>
                       <button
